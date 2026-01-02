@@ -123,7 +123,16 @@ common:
       model_in_train_mode: false
 
   verbose_gap: 10 # Interval round of displaying clients training performance on terminal.
-  monitor: null # [null, visdom, tensorboard]
+  monitor: null # [null, visdom, tensorboard, wandb]
+  wandb:
+    project: cnn-fl-bench
+    entity: null
+    group: null
+    tags: null
+    name: null
+    job_type: null
+    mode: null
+    log_client_metrics: false
   use_cuda: true # Whether to use cuda for training.
 
   save_log: true # Whether to save log files in out/<method>/<start_time>.

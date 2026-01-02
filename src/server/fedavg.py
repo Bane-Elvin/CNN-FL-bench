@@ -172,6 +172,36 @@ class FedAvgServer:
             from torch.utils.tensorboard import SummaryWriter
 
             self.tensorboard = SummaryWriter(log_dir=self.output_dir)
+        elif self.args.common.monitor == "wandb":
+            try:
+                import wandb
+            except ImportError as exc:
+                raise ImportError(
+                    "Weights & Biases is not installed. Install with `pip install wandb`."
+                ) from exc
+
+            wandb_settings = {}
+            if "wandb" in self.args.common:
+                wandb_settings = OmegaConf.to_container(
+                    self.args.common.wandb, resolve=True
+                )
+                if wandb_settings is None:
+                    wandb_settings = {}
+            self.wandb_settings = wandb_settings
+            project = wandb_settings.get("project") or "cnn-fl-bench"
+            name = wandb_settings.get("name") or self.output_dir.name
+            self.wandb = wandb
+            self.wandb_run = wandb.init(
+                project=project,
+                entity=wandb_settings.get("entity"),
+                group=wandb_settings.get("group"),
+                tags=wandb_settings.get("tags"),
+                name=name,
+                job_type=wandb_settings.get("job_type"),
+                mode=wandb_settings.get("mode"),
+                dir=str(self.output_dir),
+                config=OmegaConf.to_container(self.args, resolve=True),
+            )
 
         # init dataset
         self.dataset = self.get_dataset()
@@ -754,6 +784,31 @@ class FedAvgServer:
                             self.current_epoch,
                             new_style=True,
                         )
+                    elif self.args.common.monitor == "wandb":
+                        self.wandb.log(
+                            {
+                                f"Accuracy-{self.monitor_window_name_suffix}/{split}set-{stage}LocalTraining": aggregated.accuracy
+                            },
+                            step=self.current_epoch,
+                        )
+                    if (
+                        self.args.common.monitor == "wandb"
+                        and self.wandb_settings.get("log_client_metrics")
+                    ):
+                        for client_id in self.selected_clients:
+                            client_metrics = self.client_metrics.get(
+                                client_id, {}
+                            ).get(self.current_epoch, {})
+                            metrics = client_metrics.get(stage, {}).get(split)
+                            if metrics is None or metrics.size == 0:
+                                continue
+                            self.wandb.log(
+                                {
+                                    f"Client/{client_id}/Accuracy-{self.monitor_window_name_suffix}/{split}set-{stage}LocalTraining": metrics.accuracy,
+                                    f"Client/{client_id}/Loss-{self.monitor_window_name_suffix}/{split}set-{stage}LocalTraining": metrics.loss,
+                                },
+                                step=self.current_epoch,
+                            )
 
             # log server side evaluation results
             if (
@@ -788,6 +843,23 @@ class FedAvgServer:
                         self.current_epoch + 1,
                         new_style=True,
                     )
+                elif self.args.common.monitor == "wandb":
+                    self.wandb.log(
+                        {
+                            f"Accuracy-{self.monitor_window_name_suffix}/{split}set-CentralizedEvaluation": self.test_results[
+                                self.current_epoch + 1
+                            ]["centralized"]["after"][split].accuracy
+                        },
+                        step=self.current_epoch + 1,
+                    )
+
+    def _finish_wandb(self):
+        if (
+            self.args.common.monitor == "wandb"
+            and getattr(self, "wandb_run", None) is not None
+        ):
+            self.wandb_run.finish()
+            self.wandb_run = None
 
     def show_max_metrics(self):
         """Show the maximum stats that FL method get."""
@@ -943,6 +1015,15 @@ class FedAvgServer:
                 f"ExperimentalArguments-{self.monitor_window_name_suffix}",
                 f"{json.dumps(OmegaConf.to_object(self.args), indent=4)}",
             )
+        elif self.args.common.monitor == "wandb":
+            self.wandb.log(
+                {
+                    f"ExperimentalArguments-{self.monitor_window_name_suffix}": self.wandb.Html(
+                        f"<pre>{json.dumps(OmegaConf.to_object(self.args), indent=4)}</pre>"
+                    )
+                },
+                step=0,
+            )
 
         begin = time.time()
         try:
@@ -952,6 +1033,7 @@ class FedAvgServer:
             # indicates that run should be considered as useless and deleted.
             self.logger.close()
             del self.train_progress_bar
+            self._finish_wandb()
             if self.args.common.delete_useless_run:
                 if os.path.isdir(self.output_dir):
                     shutil.rmtree(self.output_dir)
@@ -961,6 +1043,7 @@ class FedAvgServer:
             self.logger.log(f"Exception occurred: {e}")
             self.logger.close()
             del self.train_progress_bar
+            self._finish_wandb()
             raise
 
         end = time.time()
@@ -1016,10 +1099,21 @@ class FedAvgServer:
                     text_string=f"<pre>{results}</pre>",
                     global_step=epoch,
                 )
+        elif self.args.common.monitor == "wandb":
+            for epoch, results in all_test_results.items():
+                self.wandb.log(
+                    {
+                        f"Results-{self.monitor_window_name_suffix}": self.wandb.Html(
+                            f"<pre>{results}</pre>"
+                        )
+                    },
+                    step=epoch,
+                )
 
         self.show_max_metrics()
 
         self.logger.close()
+        self._finish_wandb()
 
         # plot the training curves
         if self.args.common.save_learning_curve_plot:

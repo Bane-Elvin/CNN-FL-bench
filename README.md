@@ -196,7 +196,7 @@ Defaults are set in both [`config/defaults.yaml`](config/defaults.yaml) and [`sr
 > ``` 
 
 ### Monitor 📈
-FL-bench supports `visdom` and `tensorboard`.
+FL-bench supports `visdom`, `tensorboard`, and `wandb`.
 
 #### Activate
 
@@ -204,7 +204,7 @@ FL-bench supports `visdom` and `tensorboard`.
 # your_config.yaml
 common:
   ...
-  monitor: tensorboard # options: [null, visdom, tensorboard]
+  monitor: tensorboard # options: [null, visdom, tensorboard, wandb]
 ```
 > \[!NOTE\]
 > You needs to launch `visdom` / `tensorboard` server by yourself.
@@ -218,6 +218,11 @@ common:
 #### `tensorboard`
 1. Run `tensorboard --logdir=<your_log_dir>` on terminal.
 2. Go check `localhost:6006` on your browser.
+
+#### `wandb`
+1. Run `wandb login` once (or set `WANDB_API_KEY`).
+2. Set `common.monitor: wandb` and optionally `common.wandb.project`, `common.wandb.entity`, `common.wandb.group`, `common.wandb.tags`, or `common.wandb.name`.
+3. (Optional) Set `common.wandb.log_client_metrics: true` to log per-client accuracy/loss.
 
 ## Parallel Training via `Ray` 🚀
 This feature can **vastly improve your training efficiency**. At the same time, this feature is user-friendly and easy to use!!!
