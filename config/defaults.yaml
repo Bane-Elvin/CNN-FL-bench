@@ -18,6 +18,10 @@ model:
   # Has no effect if model is lenet5, 2nn or fedavgcnn
   use_torchvision_pretrained_weights: true
 
+  # For ViT models loaded from a local HuggingFace directory.
+  vit_model_dir: null
+  vit_image_size: 384
+
   # The model parameters `.pt` file relative path to the directory of FL-bench.
   # This feature is enabled only when `all_model_params_personalized=False`,
   # which is defined and fixed by each FL method.

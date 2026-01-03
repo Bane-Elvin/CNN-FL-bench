@@ -1,4 +1,5 @@
 from collections import OrderedDict
+import os
 from functools import partial
 from typing import Optional
 
@@ -469,6 +470,60 @@ class VGG(DecoupledModel):
         return super().forward(x)
 
 
+class ViT(DecoupledModel):
+    def __init__(self, dataset, pretrained, model_dir, image_size=None):
+        super().__init__()
+        try:
+            from transformers import ViTConfig, ViTModel
+        except ImportError as exc:
+            raise ImportError(
+                "transformers is required for ViT models. Install with `pip install transformers`."
+            ) from exc
+
+        if model_dir is None:
+            raise ValueError("model_dir is required for ViT models.")
+
+        if pretrained:
+            vit = ViTModel.from_pretrained(model_dir)
+        else:
+            if os.path.isdir(model_dir):
+                config = ViTConfig.from_pretrained(model_dir)
+            else:
+                config = ViTConfig()
+            vit = ViTModel(config)
+
+        self.base = vit
+        self.classifier = nn.Linear(vit.config.hidden_size, NUM_CLASSES[dataset])
+        self.image_size = (
+            vit.config.image_size if image_size is None else int(image_size)
+        )
+
+    def forward(self, x: Tensor) -> Tensor:
+        if x.shape[1] == 1:
+            x = x.broadcast_to(x.shape[0], 3, *x.shape[2:])
+        outputs = self.base(pixel_values=x)
+        pooled = outputs.pooler_output
+        if pooled is None:
+            pooled = outputs.last_hidden_state[:, 0]
+        return self.classifier(pooled)
+
+    def get_last_features(self, x: Tensor, detach=True) -> Tensor:
+        func = (lambda x: x.detach().clone()) if detach else (lambda x: x)
+        if x.shape[1] == 1:
+            x = x.broadcast_to(x.shape[0], 3, *x.shape[2:])
+        outputs = self.base(pixel_values=x)
+        pooled = outputs.pooler_output
+        if pooled is None:
+            pooled = outputs.last_hidden_state[:, 0]
+        return func(pooled)
+
+    def get_all_features(self, x: Tensor) -> Optional[list[Tensor]]:
+        if x.shape[1] == 1:
+            x = x.broadcast_to(x.shape[0], 3, *x.shape[2:])
+        outputs = self.base(pixel_values=x)
+        return [outputs.last_hidden_state]
+
+
 # NOTE: You can build your custom model here.
 # What you only need to do is define the architecture in __init__().
 # Don't need to consider anything else, which are handled by DecoupledModel well already.
@@ -519,4 +574,5 @@ MODELS = {
     "vgg13": partial(VGG, version="13"),
     "vgg16": partial(VGG, version="16"),
     "vgg19": partial(VGG, version="19"),
+    "vit_base_patch32_384": ViT,
 }

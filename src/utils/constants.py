@@ -21,6 +21,8 @@ DEFAULTS = {
     "model": {
         "name": "lenet5",
         "use_torchvision_pretrained_weights": True,
+        "vit_model_dir": None,
+        "vit_image_size": 384,
         "external_model_weights_path": None,
     },
     "lr_scheduler": {

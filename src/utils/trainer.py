@@ -39,7 +39,43 @@ class FLbenchTrainer:
 
     def _serial_train(self):
         client_packages = OrderedDict()
-        for client_id in self.server.selected_clients:
+        clients = self.server.selected_clients
+        if len(clients) > 1:
+            try:
+                from rich.errors import LiveError
+                from rich.progress import track
+
+                for client_id in track(
+                    clients,
+                    "[cyan]Clients...",
+                    console=self.server.logger.stdout,
+                    transient=True,
+                ):
+                    server_package = self.server.package(client_id)
+                    client_package = self.worker.train(server_package)
+                    client_packages[client_id] = client_package
+
+                    if self.server.verbose:
+                        self.server.logger.log(
+                            *client_package["eval_results"]["message"], sep="\n"
+                        )
+                    self.server.client_metrics[client_id][self.server.current_epoch] = (
+                        client_package["eval_results"]
+                    )
+                    self.server.clients_personal_model_params[client_id].update(
+                        client_package["personal_model_params"]
+                    )
+                    self.server.client_optimizer_states[client_id].update(
+                        client_package["optimizer_state"]
+                    )
+                    self.server.client_lr_scheduler_states[client_id].update(
+                        client_package["lr_scheduler_state"]
+                    )
+                return client_packages
+            except LiveError:
+                pass
+
+        for client_id in clients:
             server_package = self.server.package(client_id)
             client_package = self.worker.train(server_package)
             client_packages[client_id] = client_package

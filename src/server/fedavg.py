@@ -188,7 +188,15 @@ class FedAvgServer:
                 if wandb_settings is None:
                     wandb_settings = {}
             self.wandb_settings = wandb_settings
-            project = wandb_settings.get("project") or "cnn-fl-bench"
+            project = wandb_settings.get("project")
+            if (
+                project in (None, "cnn-fl-bench")
+                and self.args.method.lower() == "fedavg"
+                and self.args.model.name.startswith("vit")
+            ):
+                project = "ViT-fedavg"
+            if project is None:
+                project = "cnn-fl-bench"
             name = wandb_settings.get("name") or self.output_dir.name
             self.wandb = wandb
             self.wandb_run = wandb.init(
@@ -249,10 +257,17 @@ class FedAvgServer:
             TypeError: If `external_model_weights_path` is not a valid `.pt` file.
         """
         if model is None:
-            self.model: DecoupledModel = MODELS[self.args.model.name](
+            model_cls = MODELS[self.args.model.name]
+            model_kwargs = dict(
                 dataset=self.args.dataset.name,
                 pretrained=self.args.model.use_torchvision_pretrained_weights,
             )
+            model_sig = inspect.signature(model_cls)
+            if "model_dir" in model_sig.parameters:
+                model_kwargs["model_dir"] = self.args.model.vit_model_dir
+            if "image_size" in model_sig.parameters:
+                model_kwargs["image_size"] = self.args.model.vit_image_size
+            self.model = model_cls(**model_kwargs)
         else:
             self.model = model
         self.model.check_and_preprocess(self.args)
@@ -403,27 +418,27 @@ class FedAvgServer:
                 `test_data_transform`: The transform for testing data.
                 `test_target_transform`: The transform for testing targets.
         """
-        test_data_transform = transforms.Compose(
-            [
+        resize_transforms = []
+        if self.args.model.name.startswith("vit"):
+            image_size = self.args.model.vit_image_size or 384
+            resize_transforms = [transforms.Resize((image_size, image_size))]
+        test_transform_list = list(resize_transforms)
+        if self.args.dataset.name in DATA_MEAN and self.args.dataset.name in DATA_STD:
+            test_transform_list.append(
                 transforms.Normalize(
                     DATA_MEAN[self.args.dataset.name], DATA_STD[self.args.dataset.name]
                 )
-            ]
-            if self.args.dataset.name in DATA_MEAN
-            and self.args.dataset.name in DATA_STD
-            else []
-        )
+            )
+        test_data_transform = transforms.Compose(test_transform_list)
         test_target_transform = transforms.Compose([])
-        train_data_transform = transforms.Compose(
-            [
+        train_transform_list = list(resize_transforms)
+        if self.args.dataset.name in DATA_MEAN and self.args.dataset.name in DATA_STD:
+            train_transform_list.append(
                 transforms.Normalize(
                     DATA_MEAN[self.args.dataset.name], DATA_STD[self.args.dataset.name]
                 )
-            ]
-            if self.args.dataset.name in DATA_MEAN
-            and self.args.dataset.name in DATA_STD
-            else []
-        )
+            )
+        train_data_transform = transforms.Compose(train_transform_list)
         train_target_transform = transforms.Compose([])
         return dict(
             train_data_transform=train_data_transform,
