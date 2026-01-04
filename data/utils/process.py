@@ -26,6 +26,8 @@ def prune_args(args: Namespace) -> dict:
     args_dict["monitor_window_name_suffix"] = (
         f"{args.dataset}-{args.client_num}clients-{int(args.iid * 100)}%IID"
     )
+    if hasattr(args, "data_dir") and args.data_dir:
+        args_dict["data_dir"] = args.data_dir
 
     if args.dataset == "emnist":
         args_dict["emnist_split"] = args.emnist_split

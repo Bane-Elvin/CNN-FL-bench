@@ -348,6 +348,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "-d", "--dataset", type=str, choices=DATASETS.keys(), required=True
     )
+    parser.add_argument("--data_dir", type=str, default=None)
     parser.add_argument("--iid", type=float, default=0.0)
     parser.add_argument("-cn", "--client_num", type=int, default=20)
     parser.add_argument("--seed", type=int, default=42)

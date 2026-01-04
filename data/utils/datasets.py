@@ -1,6 +1,8 @@
 import json
 import os
 import pickle
+from glob import glob
+from io import BytesIO
 from argparse import Namespace
 from pathlib import Path
 from typing import Dict, List, Optional, Type
@@ -9,6 +11,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torchvision
+from datasets import concatenate_datasets, load_dataset
 from omegaconf import DictConfig
 from PIL import Image
 from torch.utils.data import Dataset
@@ -632,7 +635,87 @@ class DomainNet(BaseDataset):
         return data, targets
 
 
-DATASETS: Dict[str, Type[BaseDataset]] = {
+class StanfordCars(Dataset):
+    def __init__(
+        self,
+        root,
+        args=None,
+        test_data_transform=None,
+        test_target_transform=None,
+        train_data_transform=None,
+        train_target_transform=None,
+    ) -> None:
+        data_dir = root
+        if isinstance(args, (Namespace, DictConfig)) and hasattr(args, "data_dir"):
+            data_dir = args.data_dir or root
+        elif isinstance(args, dict):
+            data_dir = args.get("data_dir") or root
+        if isinstance(data_dir, Path):
+            data_dir = data_dir.as_posix()
+
+        dataset = None
+        try:
+            dataset = concatenate_datasets(
+                [
+                    load_dataset("stanford_cars", data_dir=data_dir, split="train"),
+                    load_dataset("stanford_cars", data_dir=data_dir, split="test"),
+                ]
+            )
+        except Exception:
+            data_root = os.path.join(data_dir, "data")
+            train_files = sorted(glob(os.path.join(data_root, "train-*.parquet")))
+            test_files = sorted(glob(os.path.join(data_root, "test-*.parquet")))
+            if not train_files or not test_files:
+                raise
+            dataset = concatenate_datasets(
+                [
+                    load_dataset("parquet", data_files=train_files, split="train"),
+                    load_dataset("parquet", data_files=test_files, split="train"),
+                ]
+            )
+
+        self.dataset = dataset
+        self.targets = torch.tensor(dataset["label"]).long()
+        label_feature = dataset.features.get("label")
+        if label_feature is not None and hasattr(label_feature, "names"):
+            self.classes = list(range(len(label_feature.names)))
+        else:
+            self.classes = sorted(set(self.targets.tolist()))
+
+        self.train_data_transform = train_data_transform
+        self.train_target_transform = train_target_transform
+        self.test_data_transform = test_data_transform
+        self.test_target_transform = test_target_transform
+        self.data_transform = self.train_data_transform
+        self.target_transform = self.train_target_transform
+
+    def __getitem__(self, index):
+        sample = self.dataset[int(index)]
+        data = sample["image"]
+        if isinstance(data, Image.Image):
+            data = data.convert("RGB")
+        elif isinstance(data, dict) and "bytes" in data and data["bytes"] is not None:
+            data = Image.open(BytesIO(data["bytes"])).convert("RGB")
+        targets = self.targets[index]
+        if self.data_transform is not None:
+            data = self.data_transform(data)
+        if self.target_transform is not None:
+            targets = self.target_transform(targets)
+        return data, targets
+
+    def __len__(self):
+        return len(self.targets)
+
+    def train(self):
+        self.data_transform = self.train_data_transform
+        self.target_transform = self.train_target_transform
+
+    def eval(self):
+        self.data_transform = self.test_data_transform
+        self.target_transform = self.test_target_transform
+
+
+DATASETS: Dict[str, Type[Dataset]] = {
     "cifar10": CIFAR10,
     "cifar100": CIFAR100,
     "mnist": MNIST,
@@ -650,4 +733,5 @@ DATASETS: Dict[str, Type[BaseDataset]] = {
     "tiny_imagenet": TinyImagenet,
     "cinic10": CINIC10,
     "domain": DomainNet,
+    "stanford_cars": StanfordCars,
 }

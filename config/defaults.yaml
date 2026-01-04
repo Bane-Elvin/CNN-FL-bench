@@ -8,8 +8,10 @@ method: fedavg
 dataset:
   # [mnist, cifar10, cifar100, emnist, fmnist, femnist, medmnist,
   # medmnistA, medmnistC, covid19, celeba, synthetic, svhn,
-  # tiny_imagenet, cinic10, domain]
+  # tiny_imagenet, cinic10, domain, stanford_cars]
   name: mnist
+  data_dir: null
+  image_size: 224
 
 model:
   name: lenet5

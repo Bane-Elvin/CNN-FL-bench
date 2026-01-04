@@ -419,10 +419,18 @@ class FedAvgServer:
                 `test_target_transform`: The transform for testing targets.
         """
         resize_transforms = []
-        if self.args.model.name.startswith("vit"):
+        tensor_transforms = []
+        if self.args.dataset.name == "stanford_cars":
+            if self.args.model.name.startswith("vit"):
+                image_size = self.args.model.vit_image_size or 384
+            else:
+                image_size = self.args.dataset.image_size or 224
+            resize_transforms = [transforms.Resize((image_size, image_size))]
+            tensor_transforms = [transforms.ToTensor()]
+        elif self.args.model.name.startswith("vit"):
             image_size = self.args.model.vit_image_size or 384
             resize_transforms = [transforms.Resize((image_size, image_size))]
-        test_transform_list = list(resize_transforms)
+        test_transform_list = list(resize_transforms) + list(tensor_transforms)
         if self.args.dataset.name in DATA_MEAN and self.args.dataset.name in DATA_STD:
             test_transform_list.append(
                 transforms.Normalize(
@@ -431,7 +439,7 @@ class FedAvgServer:
             )
         test_data_transform = transforms.Compose(test_transform_list)
         test_target_transform = transforms.Compose([])
-        train_transform_list = list(resize_transforms)
+        train_transform_list = list(resize_transforms) + list(tensor_transforms)
         if self.args.dataset.name in DATA_MEAN and self.args.dataset.name in DATA_STD:
             train_transform_list.append(
                 transforms.Normalize(
